@@ -356,7 +356,7 @@ function thumbHtml() {
 }
 function renderExportDialog() {
   const o = S.exportOpts;
-  const seg = (name, key, options) => `<div class="opt"><span>${name}</span><div class="seg" role="group" aria-label="${name}">${options.map(([k, l]) => `<button data-action="export-opt" data-opt="${key}" data-value="${k}" aria-pressed="${k === o[key]}">${l}</button>`).join("")}</div></div>`;
+  const seg = (name, key, options) => `<div class="opt"><span>${name}</span><div class="seg${options.length > 3 ? " grid" : ""}" role="group" aria-label="${name}">${options.map(([k, l]) => `<button data-action="export-opt" data-opt="${key}" data-value="${k}" aria-pressed="${k === o[key]}">${l}</button>`).join("")}</div></div>`;
   const isText = o.format === "text";
   dialog(`${thumbHtml()}<div><h2>Export trip</h2>
     ${seg("Format", "format", [["pdf", "PDF"], ["image", "Image"], ["text", "Text"]])}

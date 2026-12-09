@@ -1,7 +1,7 @@
 """Takes the README screenshots from the real app, in light and dark, with made-up sample trips.
 
 Writes assets/screenshots/<view>-light.png and <view>-dark.png for: trips, editor, poster-route, poster-survey,
-poster-tickets. Each image is 1120 x 720 px at 2x (2240 x 1440).
+poster-tickets, poster-board, poster-metro, poster-planner, poster-journal. Each image is 1120 x 720 px at 2x (2240 x 1440).
 
 How it works: the app runs from source with its data folder in a new temporary folder, so no real trips or
 settings load. WebView2 opens a debugging port on 127.0.0.1 only. The script drives the UI and captures the
@@ -81,6 +81,9 @@ OTHER_TRIPS = [
 
 
 def newest_tag() -> str:
+    # WAYFARER_VERSION_LABEL sets the label where git is missing, or before the release tag exists.
+    if os.environ.get("WAYFARER_VERSION_LABEL"):
+        return os.environ["WAYFARER_VERSION_LABEL"]
     try:
         tag = subprocess.run(["git", "describe", "--tags", "--abbrev=0"], check=False, cwd=ROOT, capture_output=True, text=True).stdout.strip()
     except OSError:
@@ -88,10 +91,15 @@ def newest_tag() -> str:
     return tag or "v1.0.0"
 
 
-def run_app(data: Path, version: str) -> None:
+def run_app(data: Path, version: str, port: int) -> None:
     """Child process: the real app with its data folder and version label replaced."""
     sys.path.insert(0, str(ROOT))
+    import webview
+
     from wayfarer import app, update_check
+
+    # pywebview sets WebView2's browser arguments itself, so the debugging port goes through its setting.
+    webview.settings["REMOTE_DEBUGGING_PORT"] = port
 
     app.data_dir = lambda: data
     update_check.display_version = lambda *_: version
@@ -143,6 +151,8 @@ class Page:
         sys.exit(f"Timed out waiting for: {expression}")
 
     def capture(self, path: Path) -> None:
+        # Move the pointer to a corner, so the real mouse position can't leave a hover state in the image.
+        self.call("Input.dispatchMouseEvent", type="mouseMoved", x=0, y=0)
         self.js("document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))")
         time.sleep(0.3)
         data = self.call("Page.captureScreenshot", format="png")["data"]
@@ -157,8 +167,8 @@ def free_port() -> int:
 
 
 def main() -> int:
-    if len(sys.argv) == 4 and sys.argv[1] == "--app":
-        run_app(Path(sys.argv[2]), sys.argv[3])
+    if len(sys.argv) == 5 and sys.argv[1] == "--app":
+        run_app(Path(sys.argv[2]), sys.argv[3], int(sys.argv[4]))
         return 0
     if sys.platform != "win32":
         sys.exit("This script needs Windows (WebView2).")
@@ -176,8 +186,7 @@ def main() -> int:
         main_file = f"sample-{len(OTHER_TRIPS)}-0000000{len(OTHER_TRIPS)}.json"
 
         port = free_port()
-        env = {**os.environ, "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": f"--remote-debugging-port={port} --remote-debugging-address=127.0.0.1"}
-        child = subprocess.Popen([sys.executable, __file__, "--app", str(data), newest_tag()], cwd=ROOT, env=env)
+        child = subprocess.Popen([sys.executable, __file__, "--app", str(data), newest_tag(), str(port)], cwd=ROOT)
         try:
             page = Page(port)
             page.call("Emulation.setDeviceMetricsOverride", width=WIDTH, height=HEIGHT, deviceScaleFactor=SCALE, mobile=False)
@@ -199,7 +208,7 @@ def main() -> int:
                 page.capture(OUT / f"editor-{theme}.png")
 
                 page.js("S.selected = null; S.tab = 'preview'; render()")
-                for key in ("route", "survey", "tickets"):
+                for key in ("route", "survey", "tickets", "board", "metro", "planner", "journal"):
                     # Set the style directly so the header does not show "Unsaved changes".
                     page.js(f"S.trip.poster = '{key}'; render(); document.querySelector('.scroll').scrollTop = 0")
                     page.wait_for("!!document.querySelector('#poster-slot > *')")

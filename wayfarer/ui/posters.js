@@ -1,7 +1,7 @@
-// The three poster styles, and turning a poster into PNG or paged JPEG images for export.
+// The poster styles, and turning a poster into PNG or paged JPEG images for export.
 "use strict";
 
-const POSTER_STYLES = [["route", "Route line"], ["survey", "Survey sheet"], ["tickets", "Ticket stack"]];
+const POSTER_STYLES = [["route", "Route line"], ["survey", "Survey sheet"], ["tickets", "Ticket stack"], ["board", "Departure board"], ["metro", "Metro map"], ["planner", "Week planner"], ["journal", "Travel journal"]];
 const DEFAULT_POSTER = "route";
 const A4_RATIO = 297 / 210;
 
@@ -126,17 +126,210 @@ function posterTickets(trip) {
     <div class="wm" data-break>Wayfarer</div></div>`;
 }
 
+// Shared by the newer styles ------------------------------------------------------------------
+const typeVar = t => `var(--${LINE[t] ? t : "note"})`;
+const dayLabel = (day, i) => day.label || `Day ${i + 1}`;
+const tripMeta = days => [tripRange(days), tripSummary(days)].filter(Boolean).join(" · ");
+const emptyNote = `<div class="p-empty">Add days in the Editor to see the itinerary</div>`;
+function typesUsed(days) {
+  const used = new Set();
+  days.forEach(day => SLOTS.forEach(([slot]) => slotEntries(day, slot).forEach(e => used.add(e.type || "note"))));
+  used.delete("note");
+  return [...used];
+}
+
+// Departure board -----------------------------------------------------------------------------
+function posterBoard(trip) {
+  const days = trip.days || [];
+  const body = days.map((day, i) => {
+    let r = `<div class="bday" data-break><span class="bn">${i + 1}</span><b>${esc(dayLabel(day, i))}</b><span class="bd">${esc(fmtFull(day.date) || "No date set")}</span></div>`;
+    SLOTS.forEach(([slot, slotLabel]) => slotEntries(day, slot).forEach(e => {
+      const t = e.type || "note";
+      if (t === "note") {
+        r += `<div class="brow bnote" data-break><span class="w">${esc(slotLabel)}</span><span class="nt">${esc(e.note || TYPE_LABELS.note)}</span></div>`;
+        return;
+      }
+      const night = overnightLabel(e);
+      const extra = e.note || night ? `<span class="sub">${esc(e.note)}${night ? `<em>${esc(night)}</em>` : ""}</span>` : "";
+      r += `<div class="brow" data-break><span class="w">${esc(slotLabel)}</span><span class="pl">${esc(e.from || "–")}</span><span class="pl">${esc(e.to || "–")}</span><span class="via"><i style="background:${typeVar(t)}"></i>${esc(TYPE_LABELS[t] || t)}</span><span class="tm">${esc(fmtDuration(e) || "–")}</span>${extra}</div>`;
+    }));
+    return r;
+  }).join("");
+  return `<div class="poster board">
+    <div class="bh"><div><div class="p-title">${esc(trip.title || "Untitled trip")}</div>${trip.subtitle ? `<div class="p-sub">${esc(trip.subtitle)}</div>` : ""}</div>
+    <div class="bm">${esc(tripRange(days))}${days.length ? `<br>${esc(tripSummary(days))}` : ""}</div></div>
+    ${trip.notes ? `<div class="p-notes">${esc(trip.notes)}</div>` : ""}
+    ${days.length ? `<div class="brow bcols"><span>When</span><span>From</span><span>To</span><span>Via</span><span>Time</span></div>${body}` : emptyNote}
+    <div class="wm" data-break>Wayfarer</div></div>`;
+}
+
+// Travel journal ------------------------------------------------------------------------------
+const JOURNAL_VERB = { plane: "Fly", car: "Drive", taxi: "Taxi", train: "Train", bus: "Bus", walk: "Walk", hike: "Hike", boat: "Boat", cycle: "Cycle", bike: "Ride" };
+function sentence(text) {
+  const s = String(text == null ? "" : text).trim();
+  return !s || /[.!?…]$/.test(s) ? s : `${s}.`;
+}
+// One entry as plain prose, for example "Train from Haneda to Shinjuku (45m)."
+function journalLine(e) {
+  const t = e.type || "note";
+  if (t === "note") return sentence(e.note || TYPE_LABELS.note);
+  const verb = JOURNAL_VERB[t] || TYPE_LABELS[t] || "Go";
+  const from = (e.from || "").trim(), to = (e.to || "").trim();
+  let s = from && to ? `${verb} from ${from} to ${to}` : to ? `${verb} to ${to}` : from ? `${verb} from ${from}` : TYPE_LABELS[t] || verb;
+  const d = fmtDuration(e);
+  if (d) s += ` (${d})`;
+  return [sentence(s), sentence(e.note), sentence(overnightLabel(e))].filter(Boolean).join(" ");
+}
+
+function posterJournal(trip) {
+  const days = trip.days || [];
+  const body = days.map((day, i) => {
+    const paras = SLOTS.map(([slot, slotLabel]) => {
+      const list = slotEntries(day, slot);
+      return list.length ? `<p><span class="sl">${esc(slotLabel)}</span>${esc(list.map(journalLine).join(" "))}</p>` : "";
+    }).join("");
+    return `<div class="jd" data-break><div class="n">${i + 1}</div><div><h2>${esc(dayLabel(day, i))}</h2><div class="when">${esc(fmtFull(day.date) || "No date set")}</div>${paras || `<p class="none">Nothing planned yet.</p>`}</div></div>`;
+  }).join("");
+  return `<div class="poster journal">
+    <div class="p-title">${esc(trip.title || "Untitled trip")}</div>
+    ${trip.subtitle ? `<div class="p-sub">${esc(trip.subtitle)}</div>` : ""}
+    <div class="p-meta">${esc(tripMeta(days))}</div>
+    ${trip.notes ? `<div class="epi">${esc(trip.notes)}</div>` : ""}
+    ${days.length ? `<div class="jdays">${body}</div>` : emptyNote}
+    <div class="end" data-break><span>${esc(days.length ? tripSummary(days) : "")}</span><span>Wayfarer</span></div></div>`;
+}
+
+// Week planner --------------------------------------------------------------------------------
+function planItem(e) {
+  const t = e.type || "note";
+  const night = overnightLabel(e);
+  const title = entryTitle(e) || TYPE_LABELS[t];
+  const sub = t !== "note" && e.note ? `<p>${esc(e.note)}</p>` : "";
+  return `<div class="it" style="border-left-color:${typeVar(t)}"><div class="ih">${icon(t)}<span>${esc(fmtDuration(e))}</span></div><b>${esc(title)}</b>${sub}${night ? `<span class="tag">${esc(night)}</span>` : ""}</div>`;
+}
+
+function posterPlanner(trip) {
+  const days = trip.days || [];
+  const per = Math.min(7, Math.max(1, days.length));
+  const cols = `grid-template-columns:72px repeat(${per},minmax(0,1fr))`;
+  let blocks = "";
+  for (let b = 0; b < days.length; b += 7) {
+    const chunk = days.slice(b, b + 7);
+    const head = chunk.map((d, j) => `<div class="dh"><span>Day ${b + j + 1}</span>${d.date ? `<span>${esc(fmtShort(d.date))}</span>` : ""}<b>${esc(dayLabel(d, b + j))}</b></div>`).join("");
+    let rows = `<div class="prow" style="${cols}" data-break><span></span>${head}</div>`;
+    SLOTS.forEach(([slot, slotLabel]) => {
+      rows += `<div class="prow" style="${cols}" data-break><span class="sl">${esc(slotLabel)}</span>${chunk.map(d => `<div class="cell">${slotEntries(d, slot).map(planItem).join("")}</div>`).join("")}</div>`;
+    });
+    blocks += `<div class="pblk">${rows}</div>`;
+  }
+  const key = typesUsed(days).map(t => `<span><i style="background:${typeVar(t)}"></i>${esc(TYPE_LABELS[t])}</span>`).join("");
+  return `<div class="poster planner">
+    <div class="ph"><div><div class="p-title">${esc(trip.title || "Untitled trip")}</div>${trip.subtitle ? `<div class="p-sub">${esc(trip.subtitle)}</div>` : ""}</div><div class="p-meta">${esc(tripMeta(days))}</div></div>
+    ${trip.notes ? `<div class="p-notes">${esc(trip.notes)}</div>` : ""}
+    ${days.length ? blocks : emptyNote}
+    <div class="pfoot" data-break><div class="pkey">${key}</div><span>Wayfarer</span></div></div>`;
+}
+
+// Metro map -----------------------------------------------------------------------------------
+// The places of the trip in order, as stations. `via` is the type of the line into a station:
+// null for the first, "note" (a faint line) where an entry starts somewhere the last one did not end.
+function metroStations(days) {
+  const st = [];
+  const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+  days.forEach((day, di) => {
+    let started = false;
+    SLOTS.forEach(([slot]) => slotEntries(day, slot).forEach(e => {
+      const t = e.type || "note";
+      if (t === "note") return;
+      const from = (e.from || "").trim(), to = (e.to || "").trim();
+      if (!from && !to) return;
+      const last = st[st.length - 1];
+      const startDay = s => { if (!started) { started = true; if (s.day < 0) s.day = di; } };
+      if (from) {
+        if (last && same(last.name, from)) startDay(last);
+        else { st.push({ name: from, day: -1, via: last ? "note" : null }); startDay(st[st.length - 1]); }
+      }
+      if (to) { st.push({ name: to, day: -1, via: st.length ? t : null }); startDay(st[st.length - 1]); }
+    }));
+  });
+  return st;
+}
+
+// The stations snake left to right, then right to left, six to a row. A line that turns a row end
+// goes out past the end station, down and back, so it never crosses a station's name.
+function metroMap(stations, scope) {
+  // E, how far a turn goes out past the end station, is just more than half a name's width.
+  const W = 820, M = 24, C = 6, ROW = 116, TOP = 40;
+  const E = ((W - 2 * M) / (C - 1) + 12) / (2 + 2 / (C - 1));
+  const L = M + E, gap = (W - 2 * M - 2 * E) / (C - 1);
+  const bg = cssVar(scope, "--page"), ink = cssVar(scope, "--t1");
+  const colour = t => cssVar(scope, `--${LINE[t] ? t : "note"}`);
+  const pos = i => {
+    const row = Math.floor(i / C), k = i % C;
+    return { row, x: L + (row % 2 ? C - 1 - k : k) * gap, y: TOP + row * ROW };
+  };
+  const rows = Math.ceil(stations.length / C);
+  const H = TOP + (rows - 1) * ROW + 72;
+  const h = (t, x1, x2, y) => `<g transform="translate(${Math.min(x1, x2).toFixed(1)} ${y})">${lineShapes(t, Math.abs(x2 - x1), { vertical: false, cross: 0 }, colour(t), bg)}</g>`;
+  const v = (t, x, y1, y2) => `<g transform="translate(${x.toFixed(1)} ${Math.min(y1, y2)})">${lineShapes(t, Math.abs(y2 - y1), { vertical: true, cross: 0 }, colour(t), bg)}</g>`;
+  let lines = "", dots = "", html = "";
+  stations.forEach((s, i) => {
+    const p = pos(i);
+    if (i) {
+      const a = pos(i - 1), t = s.via || "note";
+      if (a.row === p.row) lines += h(t, a.x, p.x, p.y);
+      else {
+        const x2 = a.x + (a.row % 2 ? -E : E);
+        lines += h(t, a.x, x2, a.y) + v(t, x2, a.y, p.y) + h(t, x2, p.x, p.y);
+      }
+    }
+    if (s.day >= 0) html += `<span class="mn" style="left:${(p.x - 12).toFixed(1)}px;top:${p.y - 12}px">${s.day + 1}</span>`;
+    else dots += `<circle cx="${p.x.toFixed(1)}" cy="${p.y}" r="5" fill="${bg}" stroke="${ink}" stroke-width="2"/>`;
+    html += `<span class="ml" style="left:${(p.x - gap / 2 + 4).toFixed(1)}px;top:${p.y + 16}px;width:${(gap - 8).toFixed(1)}px">${esc(s.name)}</span>`;
+    // A place to cut PDF pages between rows of the map.
+    if (i % C === 0 && p.row) html += `<span class="mb" data-break style="top:${p.y - 26}px"></span>`;
+  });
+  return `<div class="mmap" style="height:${H}px"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">${lines}${dots}</svg>${html}</div>`;
+}
+
+function posterMetro(trip, scope) {
+  const days = trip.days || [];
+  const bg = cssVar(scope, "--page");
+  const colour = t => cssVar(scope, `--${LINE[t] ? t : "note"}`);
+  const stations = metroStations(days);
+  const map = stations.length ? metroMap(stations, scope) : days.length ? `<div class="p-empty">Add From and To places to draw the map</div>` : "";
+  const card = (day, i) => {
+    let r = "";
+    SLOTS.forEach(([slot]) => slotEntries(day, slot).forEach(e => {
+      const t = e.type || "note";
+      const night = overnightLabel(e);
+      r += `<div class="me">${keySvg(t, colour(t), bg)}<div><span>${esc(entryTitle(e) || TYPE_LABELS[t])}</span>${t !== "note" && e.note ? `<p>${esc(e.note)}</p>` : ""}${night ? `<p class="tag">${esc(night)}</p>` : ""}</div><small>${esc(fmtDuration(e))}</small></div>`;
+    }));
+    return `<div class="md"><div class="mdh"><span class="mn">${i + 1}</span><div><b>${esc(dayLabel(day, i))}</b><small>${esc(fmtShort(day.date) || "No date set")}</small></div></div>${r}</div>`;
+  };
+  let grid = "";
+  for (let i = 0; i < days.length; i += 3) grid += `<div class="mrow" data-break>${days.slice(i, i + 3).map((d, j) => card(d, i + j)).join("")}</div>`;
+  const key = typesUsed(days).map(t => `<span>${keySvg(t, colour(t), bg)}${esc(TYPE_LABELS[t])}</span>`).join("");
+  return `<div class="poster metro">
+    <div class="mh"><div class="p-title">${esc(trip.title || "Untitled trip")}</div>
+    ${trip.subtitle ? `<div class="p-sub">${esc(trip.subtitle)}</div>` : ""}
+    <div class="p-meta">${esc(tripMeta(days))}</div>
+    ${trip.notes ? `<div class="p-notes">${esc(trip.notes)}</div>` : ""}</div>
+    ${map}
+    ${days.length ? grid : emptyNote}
+    <div class="mfoot" data-break><div class="key">${key}</div><span>Wayfarer</span></div></div>`;
+}
+
+const POSTER_RENDERERS = { route: posterRoute, survey: posterSurvey, tickets: posterTickets, board: posterBoard, journal: posterJournal, planner: posterPlanner, metro: posterMetro };
+
 // `scope` must already carry the chosen appearance, because SVG lines use literal colours read from it.
 function renderPoster(trip, style, scope) {
-  // The accents are scoped under .survey and .tickets, so read them from a probe of that class.
+  // Some styles scope their colours under their own class, so read them from a probe of that class.
   const probe = document.createElement("div");
   probe.className = `poster ${style}`;
   probe.style.cssText = "position:absolute;visibility:hidden;width:0;height:0;padding:0;overflow:hidden";
   scope.appendChild(probe);
-  let html;
-  if (style === "survey") html = posterSurvey(trip, probe);
-  else if (style === "tickets") html = posterTickets(trip);
-  else html = posterRoute(trip, probe);
+  const html = (POSTER_RENDERERS[style] || posterRoute)(trip, probe);
   probe.remove();
   return html;
 }

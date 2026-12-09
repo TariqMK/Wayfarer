@@ -94,6 +94,10 @@ Each type has its own line style on the route:
    - **Route line**: the trip as one line, in the style of a rail map.
    - **Survey sheet**: a map sheet with contour lines, in two columns.
    - **Ticket stack**: each entry as a ticket.
+   - **Departure board**: each entry as a row on a station departure board.
+   - **Metro map**: the places of the trip as stations on one metro line, with the days below.
+   - **Week planner**: a calendar grid, with a column for each day and a row for each part of the day.
+   - **Travel journal**: each day as a short paragraph, set in a serif font.
 5. Set **Appearance**: **Light** or **Dark**.
 6. Select **Export**. The Save dialog opens in `WayfarerData/exports`.
 7. Select **Save**.
@@ -114,6 +118,26 @@ The poster style you select in **Preview** is saved with the trip.
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/poster-tickets-dark.png">
   <img src="assets/screenshots/poster-tickets-light.png" alt="Preview of a sample trip in the Ticket stack poster style: each entry as a ticket" width="840">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/poster-board-dark.png">
+  <img src="assets/screenshots/poster-board-light.png" alt="Preview of a sample trip in the Departure board poster style: each entry as a row with from, to, travel type and time" width="840">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/poster-metro-dark.png">
+  <img src="assets/screenshots/poster-metro-light.png" alt="Preview of a sample trip in the Metro map poster style: the places of the trip as stations on one line" width="840">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/poster-planner-dark.png">
+  <img src="assets/screenshots/poster-planner-light.png" alt="Preview of a sample trip in the Week planner poster style: a column for each day and a row for each part of the day" width="840">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/poster-journal-dark.png">
+  <img src="assets/screenshots/poster-journal-light.png" alt="Preview of a sample trip in the Travel journal poster style: each day as a short paragraph" width="840">
 </picture>
 
 ## Check for updates
@@ -226,6 +250,8 @@ The README images and the product site use the real app with made-up sample trip
    ```bash
    venv\Scripts\python assets/make_screenshots.py
    ```
+
+   The version label shows the newest git tag. To set another label, for example before a release, set `WAYFARER_VERSION_LABEL` (for example `v1.2.0`) before you run the script.
 
 3. Rebuild the icon, banner, social card and site copies:
 

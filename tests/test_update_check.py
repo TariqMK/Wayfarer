@@ -4,17 +4,17 @@ import io
 import json
 import ssl
 import urllib.error
+import urllib.request
 
 import pytest
+import truststore
 
 from wayfarer.update_check import (
     RELEASES_URL,
     check,
     evaluate,
-    load_system_certificates,
     parse_version,
     safe_release_url,
-    ssl_context,
 )
 
 
@@ -115,46 +115,28 @@ def test_unreadable_answers(body):
     assert result["detail"] == "GitHub sent an answer Wayfarer can't read. Try again later."
 
 
-# Certificates. A release build's OpenSSL looks where the build machine kept them, which most computers don't have.
+# Certificates. The operating system checks them, because Python's own list can miss roots the system trusts.
 
 
-def trusted_certificate(tmp_path):
-    """Copy one trusted root certificate from this system into a PEM file, so the tests need no network."""
-    certs = ssl.create_default_context().get_ca_certs(binary_form=True)
-    if not certs:
-        pytest.skip("This system has no trusted certificates to copy.")
-    path = tmp_path / "system.pem"
-    path.write_text(ssl.DER_cert_to_PEM_cert(certs[0]), encoding="ascii")
-    return path
+def test_request_uses_the_systems_certificate_check(monkeypatch):
+    seen = {}
+
+    def urlopen(request, timeout, context=None):
+        seen["context"] = context
+        return Response(b'{"tag_name": "v1.0.0"}')
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    assert check(current="1.0.0")["status"] == "current"
+    assert isinstance(seen["context"], truststore.SSLContext)
+    assert seen["context"].verify_mode == ssl.CERT_REQUIRED
+    assert seen["context"].check_hostname is True
 
 
-def test_missing_build_certificates_fall_back_to_the_systems(tmp_path, monkeypatch):
-    # The same state as the v1.1.1 macOS build: the paths OpenSSL was built with don't exist.
-    system = trusted_certificate(tmp_path)
-    monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "missing" / "cert.pem"))
-    monkeypatch.setenv("SSL_CERT_DIR", str(tmp_path / "missing" / "certs"))
-    context = ssl_context(candidates=(str(tmp_path / "not-here.pem"), str(system)))
-    assert context.cert_store_stats()["x509_ca"] >= 1
-
-
-def test_first_system_file_that_exists_is_used(tmp_path):
-    system = trusted_certificate(tmp_path)
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    load_system_certificates(context, (str(tmp_path / "not-here.pem"), str(system)))
-    assert context.cert_store_stats()["x509_ca"] == 1
-
-
-def test_working_certificates_are_left_alone(tmp_path):
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    context.load_verify_locations(cafile=str(trusted_certificate(tmp_path)))
-    not_a_certificate = tmp_path / "other.pem"
-    not_a_certificate.write_text("not a certificate", encoding="ascii")
-    load_system_certificates(context, (str(not_a_certificate),))  # Loading this file would raise.
-    assert context.cert_store_stats()["x509_ca"] == 1
-
-
-def test_no_system_file_keeps_the_default_context(tmp_path):
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    load_system_certificates(context, (str(tmp_path / "not-here.pem"),))
-    assert context.cert_store_stats()["x509_ca"] == 0
-    assert context.verify_mode == ssl.CERT_REQUIRED
+def test_certificate_error_does_not_blame_the_connection():
+    error = urllib.error.URLError(ssl.SSLCertVerificationError(1, "certificate verify failed"))
+    result = check(opener=failing(error), current="1.0.0")
+    assert result["status"] == "error"
+    assert result["detail"] == (
+        "Can't check GitHub's security certificate. Check the computer's date and time, "
+        "and any antivirus or VPN that inspects web traffic."
+    )

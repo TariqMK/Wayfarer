@@ -1,11 +1,12 @@
 """Manual update check. Runs only when the user selects the version number, and asks GitHub for the latest release."""
 
 import json
-import os
 import re
 import ssl
 import urllib.error
 import urllib.request
+
+import truststore
 
 from wayfarer._version import __version__
 
@@ -14,14 +15,6 @@ REPO = "TariqMK/Wayfarer"
 API_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
 RELEASES_URL = f"https://github.com/{REPO}/releases"
 TIMEOUT_SECONDS = 10
-# Where systems keep their trusted certificates. A release build's own OpenSSL looks where the build machine kept
-# them, which most computers don't have (macOS, and Linux outside Debian and Ubuntu). Windows uses its own store.
-SYSTEM_CA_FILES = (
-    "/etc/ssl/cert.pem",  # macOS, Arch, Alpine
-    "/etc/ssl/certs/ca-certificates.crt",  # Debian, Ubuntu
-    "/etc/pki/tls/certs/ca-bundle.crt",  # Fedora, RHEL
-    "/etc/ssl/ca-bundle.pem",  # openSUSE
-)
 
 
 def parse_version(text) -> tuple[int, int, int] | None:
@@ -77,21 +70,13 @@ def _error(message: str) -> dict:
     return {"status": "error", "headline": "Check for updates", "detail": message}
 
 
-def load_system_certificates(context: ssl.SSLContext, candidates=SYSTEM_CA_FILES) -> None:
-    """If the context trusts no certificates, load the first system certificate file that exists."""
-    if context.cert_store_stats()["x509_ca"]:
-        return
-    for path in candidates:
-        if os.path.isfile(path):
-            context.load_verify_locations(cafile=path)
-            return
+def ssl_context() -> truststore.SSLContext:
+    """Check certificates with the operating system's own verifier, as a browser does.
 
-
-def ssl_context(candidates=SYSTEM_CA_FILES) -> ssl.SSLContext:
-    """A normal verifying context that also works when the build's own certificate paths are missing."""
-    context = ssl.create_default_context()
-    load_system_certificates(context, candidates)
-    return context
+    Python's own check misses root certificates that Windows hasn't downloaded yet, and a built macOS app looks for
+    a certificate file that most Macs don't have.
+    """
+    return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
 
 
 def _open(request, timeout):
@@ -118,6 +103,11 @@ def check(opener=_open, current: str = __version__) -> dict:
         return _error(f"GitHub answered with error {e.code}. Try again later.")
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         reason = getattr(e, "reason", None) or e
+        if isinstance(reason, ssl.SSLCertVerificationError):
+            return _error(
+                "Can't check GitHub's security certificate. Check the computer's date and time, "
+                "and any antivirus or VPN that inspects web traffic."
+            )
         return _error(f"Can't reach GitHub: {reason}. Check the internet connection.")
     except ValueError:
         return _error(f"GitHub sent an answer {APP_NAME} can't read. Try again later.")

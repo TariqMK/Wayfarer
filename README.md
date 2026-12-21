@@ -147,6 +147,12 @@ The poster style you select in **Preview** is saved with the trip.
 
 Wayfarer does not download or install anything.
 
+If the result is "Can't check GitHub's security certificate":
+
+1. Correct the date and time of the computer.
+2. Check any antivirus or VPN that inspects web traffic.
+3. Select the version number again.
+
 ## Move or back up your data
 
 1. Close Wayfarer.
@@ -176,6 +182,7 @@ If the Trips screen does not load within 8 seconds, the window shows "Wayfarer c
 - **Caution:** The system unpacks the Windows and Linux app to the temporary folder while it runs. These are program files, not your data. The app removes them when it closes.
 - **Note:** On macOS, the system's web view can keep its own working files in your Library folder. The app can't move these files. Your trips and exports are not in them.
 - Wayfarer makes one network connection, and only when you ask. When you select the version number, the app asks GitHub (api.github.com) for the latest release. It sends nothing else and nothing is downloaded.
+- During that check, your operating system confirms that GitHub's security certificate is genuine, as it does for a web browser. To do this, the system can contact Microsoft, Apple or the company that issued the certificate.
 
 ## Limitations
 
@@ -280,5 +287,6 @@ No secrets are needed. The workflow uses the token that GitHub supplies.
 ## Credits
 
 - [html2canvas](https://github.com/niklasvh/html2canvas), MIT licence.
+- [truststore](https://github.com/sethmlarson/truststore), MIT licence.
 - [Lucide](https://lucide.dev) icons, ISC licence.
 - IBM Plex Sans, IBM Plex Mono, Figtree, Newsreader, DM Sans and DM Mono from [Fontsource](https://fontsource.org), SIL Open Font License.
